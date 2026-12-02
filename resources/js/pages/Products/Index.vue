@@ -8,19 +8,20 @@ import ProductFiltersComponent from '@/components/Products/ProductFilters.vue';
 import type { ProductFilterValues } from '@/components/Products/ProductFilters.vue';
 import ProductSort from '@/components/Products/ProductSort.vue';
 import ProductVariantFormModal from '@/components/Products/ProductVariantFormModal.vue';
+import SortIcon from '@/components/Products/SortIcon.vue';
 import StackedCellList from '@/components/Products/StackedCellList.vue';
 import type { StackedCellItem } from '@/components/Products/StackedCellList.vue';
+import AppSelect from '@/components/ui/AppSelect.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import ErrorMessage from '@/components/ui/ErrorMessage.vue';
 import LoadingState from '@/components/ui/LoadingState.vue';
 import PriceDisplay from '@/components/ui/PriceDisplay.vue';
-import SearchableSelect from '@/components/ui/SearchableSelect.vue';
-import type { SelectOption } from '@/components/ui/SearchableSelect.vue';
 import { useBrands } from '@/composables/useBrands';
 import { useCategories } from '@/composables/useCategories';
 import { usePOS } from '@/composables/usePOS';
 import { usePosSettings } from '@/composables/usePosSettings';
 import { useProducts } from '@/composables/useProducts';
+import { useSuppliers } from '@/composables/useSuppliers';
 
 import AppLayout from '@/layouts/AppLayout.vue';
 import { productsApi } from '@/services/api/products';
@@ -67,17 +68,49 @@ const canImportProducts = computed(() =>
 );
 const { currentWarehouseId, initWarehouse } = usePosSettings();
 
-// Opciones de la cabecera (null = "Todos").
-const statusFilterOptions: SelectOption[] = [
-    { value: null, label: 'Todos' },
-    { value: 'active', label: 'Activo' },
-    { value: 'discontinued', label: 'Discontinuado' },
+// Filtros de la barra de búsqueda (2026-12-02, como en Lightspeed). Se aplican al cambiarlos.
+// Existencia: con las dos casillas marcadas (o ninguna) se ven todos.
+const stockWith = ref(false);
+const stockWithout = ref(false);
+const supplierFilter = ref<number | null>(null);
+const inventoryTypeFilter = ref<string | null>(null);
+const vehicleFilter = ref<'with' | 'without' | null>(null);
+const supplierOptions = ref<Array<{ value: number | null; label: string }>>([
+    { value: null, label: 'Todos los proveedores' },
+]);
+const inventoryTypeOptions = [
+    { value: null, label: 'Todos los tipos' },
+    { value: 'single', label: 'Inventariable' },
+    { value: 'non_inventory', label: 'No inventariable' },
 ];
+const vehicleOptions = [
+    { value: null, label: 'Todos' },
+    { value: 'with', label: 'Con carro' },
+    { value: 'without', label: 'Sin carro' },
+];
+const { fetchActiveSuppliers } = useSuppliers();
+const loadSupplierOptions = async () => {
+    if (!canManageProducts.value) return;
+    const list = (await fetchActiveSuppliers()) ?? [];
+    supplierOptions.value = [
+        { value: null, label: 'Todos los proveedores' },
+        ...list.map((supplier: any) => ({
+            value: supplier.id,
+            label: supplier.name,
+        })),
+    ];
+};
 const { categories, fetchCategories } = useCategories();
 const { brands, fetchBrands: fetchBrandsList } = useBrands();
 
 const showSidebarFilters = ref(true);
-const sidebarSortValue = ref('newest');
+const sidebarSortValue = computed(
+    () =>
+        Object.entries(SORT_PRESETS).find(
+            ([, [field, direction]]) =>
+                field === sortField.value && direction === sortDirection.value,
+        )?.[0] ?? '',
+);
 
 const currentSalePriceForVariant = (variant: any, product: Product): number => {
     const activeInventory =
@@ -137,10 +170,18 @@ const handleSidebarFilterChange = async (newFilters: ProductFilterValues) => {
     await applyFilters();
 };
 
+// "Ordenar" y las cabeceras usan el mismo orden (campo + dirección).
+const SORT_PRESETS: Record<string, [string, 'asc' | 'desc']> = {
+    newest: ['created_at', 'desc'],
+    name_asc: ['name', 'asc'],
+    sku_asc: ['sku', 'asc'],
+    price_asc: ['price', 'asc'],
+    price_desc: ['price', 'desc'],
+};
 const handleSortChange = async (sortVal: string) => {
-    sidebarSortValue.value = sortVal;
-    // Use unified sort instead of legacy sortField/sortDirection
-    filters.value.sort = sortVal;
+    const preset = SORT_PRESETS[sortVal];
+    if (!preset) return;
+    [sortField.value, sortDirection.value] = preset;
     await applyFilters();
 };
 
@@ -207,13 +248,26 @@ const archiveTab = ref<'active' | 'archived'>('active');
 
 const buildFetchFilters = (): ProductFilters => ({
     ...filters.value,
+    has_stock: undefined,
+    in_stock: undefined,
+    status: undefined,
+    sort: undefined,
+    stock:
+        stockWith.value === stockWithout.value
+            ? undefined
+            : stockWith.value
+              ? 'with'
+              : 'without',
+    supplier_id: supplierFilter.value ?? undefined,
+    inventory_type: inventoryTypeFilter.value ?? undefined,
+    vehicle: vehicleFilter.value ?? undefined,
     archived: archiveTab.value === 'archived' ? 'true' : 'false',
     sortField: sortField.value,
     sortDirection: sortDirection.value,
 });
 
-const switchArchiveTab = async (tab: 'active' | 'archived') => {
-    archiveTab.value = tab;
+const setArchived = async (archived: boolean) => {
+    archiveTab.value = archived ? 'archived' : 'active';
     currentPage.value = 1;
     await fetchProducts(buildFetchFilters());
 };
@@ -406,6 +460,13 @@ const startColumnResize = (event: MouseEvent, column: ProductsTableColumn) => {
     window.addEventListener('mouseup', stopColumnResize);
 };
 
+const ariaSort = (field: string) =>
+    sortField.value === field
+        ? sortDirection.value === 'asc'
+            ? 'ascending'
+            : 'descending'
+        : 'none';
+
 const toggleSort = async (field: string) => {
     if (Date.now() < suppressSortClickUntil) return;
 
@@ -508,6 +569,7 @@ onMounted(async () => {
             fetchCategories(),
             fetchBrandsList(),
             fetchProducts(buildFetchFilters()),
+            loadSupplierOptions(),
         ]);
     } finally {
         hasLoadedOnce.value = true;
@@ -574,7 +636,12 @@ const clearFilters = () => {
         in_stock: undefined,
         sort: undefined,
     };
-    sidebarSortValue.value = 'newest';
+    stockWith.value = false;
+    stockWithout.value = false;
+    supplierFilter.value = null;
+    inventoryTypeFilter.value = null;
+    vehicleFilter.value = null;
+    archiveTab.value = 'active';
     sortField.value = 'created_at';
     sortDirection.value = 'desc';
     applyFilters();
@@ -850,60 +917,6 @@ const getTechnicalSpecsTooltip = (product: any): string => {
 
             <!-- ========== TABLE VIEW ========== -->
             <template v-else>
-                <!-- Archive Tabs -->
-                <div
-                    class="mb-4 flex w-fit items-center gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 dark:border-border dark:bg-card"
-                >
-                    <button
-                        @click="switchArchiveTab('active')"
-                        :class="[
-                            'flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200',
-                            archiveTab === 'active'
-                                ? 'bg-white text-gray-900 shadow-sm dark:bg-muted dark:text-white'
-                                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
-                        ]"
-                    >
-                        <svg
-                            class="h-4 w-4"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                        >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M5 13l4 4L19 7"
-                            />
-                        </svg>
-                        Catálogo
-                    </button>
-                    <button
-                        @click="switchArchiveTab('archived')"
-                        :class="[
-                            'flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200',
-                            archiveTab === 'archived'
-                                ? 'bg-amber-50 text-amber-800 shadow-sm dark:bg-amber-900/30 dark:text-amber-300'
-                                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
-                        ]"
-                    >
-                        <svg
-                            class="h-4 w-4"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                        >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8"
-                            />
-                        </svg>
-                        Archivados
-                    </button>
-                </div>
-
                 <!-- Archived Banner -->
                 <div
                     v-if="archiveTab === 'archived'"
@@ -947,28 +960,6 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                                 placeholder="Nombre, SKU, VIN, OEM, categoría, marca, atributo..."
                                 class="h-9 w-full rounded-md border border-gray-300 px-3 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-border dark:bg-muted dark:text-white dark:placeholder-gray-400"
                                 @keyup.enter="applyFilters"
-                            />
-                        </div>
-
-                        <!-- Estado y Orden: mismo selector y altura (36 px). El almacén es siempre el actual. -->
-                        <div class="w-44">
-                            <label
-                                class="mb-1 block text-sm font-medium text-gray-900 dark:text-gray-100"
-                            >
-                                Estado
-                            </label>
-                            <SearchableSelect
-                                :options="statusFilterOptions"
-                                :model-value="filters.status ?? null"
-                                :searchable="false"
-                                aria-label="Filtrar por estado"
-                                data-testid="status-filter"
-                                @update:model-value="
-                                    (value) =>
-                                        (filters.status =
-                                            (value as ProductFilters['status']) ??
-                                            undefined)
-                                "
                             />
                         </div>
 
@@ -1019,6 +1010,103 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                             </button>
                         </div>
                     </div>
+
+                    <!-- Filtros rápidos (como en Lightspeed): se aplican al cambiarlos. -->
+                    <div
+                        data-test="products-quick-filters"
+                        class="mt-4 flex flex-wrap items-start gap-x-6 gap-y-3 border-t border-gray-100 pt-4 dark:border-border"
+                    >
+                        <div class="flex flex-col gap-1.5 text-sm">
+                            <label
+                                class="inline-flex cursor-pointer items-center gap-2 text-gray-700 dark:text-gray-300"
+                            >
+                                <input
+                                    v-model="stockWith"
+                                    type="checkbox"
+                                    data-test="filter-stock-with"
+                                    class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary focus:ring-primary"
+                                    @change="applyFilters"
+                                />
+                                Artículos con inventario
+                            </label>
+                            <label
+                                class="inline-flex cursor-pointer items-center gap-2 text-gray-700 dark:text-gray-300"
+                            >
+                                <input
+                                    v-model="stockWithout"
+                                    type="checkbox"
+                                    data-test="filter-stock-without"
+                                    class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary focus:ring-primary"
+                                    @change="applyFilters"
+                                />
+                                Productos sin inventario
+                            </label>
+                            <label
+                                class="inline-flex cursor-pointer items-center gap-2 text-gray-700 dark:text-gray-300"
+                            >
+                                <input
+                                    type="checkbox"
+                                    data-test="filter-archived"
+                                    class="h-4 w-4 cursor-pointer rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                                    :checked="archiveTab === 'archived'"
+                                    @change="
+                                        setArchived(
+                                            ($event.target as HTMLInputElement)
+                                                .checked,
+                                        )
+                                    "
+                                />
+                                Archivados
+                            </label>
+                        </div>
+
+                        <div
+                            class="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3"
+                        >
+                            <div v-if="canManageProducts">
+                                <label
+                                    class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
+                                >
+                                    Proveedor predeterminado
+                                </label>
+                                <AppSelect
+                                    v-model="supplierFilter"
+                                    data-test="filter-supplier"
+                                    aria-label="Proveedor predeterminado"
+                                    :options="supplierOptions"
+                                    @update:model-value="applyFilters"
+                                />
+                            </div>
+                            <div>
+                                <label
+                                    class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
+                                >
+                                    Tipo de artículo
+                                </label>
+                                <AppSelect
+                                    v-model="inventoryTypeFilter"
+                                    data-test="filter-inventory-type"
+                                    aria-label="Tipo de artículo"
+                                    :options="inventoryTypeOptions"
+                                    @update:model-value="applyFilters"
+                                />
+                            </div>
+                            <div>
+                                <label
+                                    class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
+                                >
+                                    Carro compatible
+                                </label>
+                                <AppSelect
+                                    v-model="vehicleFilter"
+                                    data-test="filter-vehicle"
+                                    aria-label="Carro compatible"
+                                    :options="vehicleOptions"
+                                    @update:model-value="applyFilters"
+                                />
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Loading State (solo primera carga) -->
@@ -1051,6 +1139,7 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                                 :categories="categories"
                                 :brands="brands"
                                 :collapsible="true"
+                                :show-stock="false"
                                 @close="showSidebarFilters = false"
                             />
                         </div>
@@ -1166,51 +1255,19 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                                         <th
                                             @click="toggleSort('sku')"
                                             :style="getColumnStyle('sku')"
-                                            class="relative cursor-pointer px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-900 uppercase transition-colors select-none hover:bg-gray-100 dark:text-white dark:hover:bg-muted/50"
+                                            :aria-sort="ariaSort('sku')"
+                                            class="group relative cursor-pointer px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-900 uppercase transition-colors select-none hover:bg-gray-100 dark:text-white dark:hover:bg-muted/50"
                                         >
                                             <span
                                                 class="inline-flex items-center gap-1"
                                             >
                                                 SKU
-                                                <svg
-                                                    v-if="sortField === 'sku'"
-                                                    class="h-3 w-3"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    viewBox="0 0 24 24"
-                                                >
-                                                    <path
-                                                        v-if="
-                                                            sortDirection ===
-                                                            'asc'
-                                                        "
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round"
-                                                        stroke-width="2"
-                                                        d="M5 15l7-7 7 7"
-                                                    />
-                                                    <path
-                                                        v-else
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round"
-                                                        stroke-width="2"
-                                                        d="M19 9l-7 7-7-7"
-                                                    />
-                                                </svg>
-                                                <svg
-                                                    v-else
-                                                    class="h-3 w-3 opacity-30"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    viewBox="0 0 24 24"
-                                                >
-                                                    <path
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round"
-                                                        stroke-width="2"
-                                                        d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"
-                                                    />
-                                                </svg>
+                                                <SortIcon
+                                                    :active="
+                                                        sortField === 'sku'
+                                                    "
+                                                    :direction="sortDirection"
+                                                />
                                             </span>
                                             <span
                                                 :class="
@@ -1227,9 +1284,22 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                                         </th>
                                         <th
                                             :style="getColumnStyle('category')"
-                                            class="relative px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-900 uppercase dark:text-white"
+                                            :aria-sort="ariaSort('category')"
+                                            data-test="sort-header-category"
+                                            class="group relative cursor-pointer px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-900 uppercase transition-colors select-none hover:bg-gray-100 dark:text-white dark:hover:bg-muted/50"
+                                            @click="toggleSort('category')"
                                         >
-                                            Categoría
+                                            <span
+                                                class="inline-flex items-center gap-1"
+                                            >
+                                                Categoría
+                                                <SortIcon
+                                                    :active="
+                                                        sortField === 'category'
+                                                    "
+                                                    :direction="sortDirection"
+                                                />
+                                            </span>
                                             <span
                                                 :class="
                                                     getResizeHandleClass(
@@ -1247,9 +1317,22 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                                         </th>
                                         <th
                                             :style="getColumnStyle('vehicle')"
-                                            class="relative px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-900 uppercase dark:text-white"
+                                            :aria-sort="ariaSort('vehicle')"
+                                            data-test="sort-header-vehicle"
+                                            class="group relative cursor-pointer px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-900 uppercase transition-colors select-none hover:bg-gray-100 dark:text-white dark:hover:bg-muted/50"
+                                            @click="toggleSort('vehicle')"
                                         >
-                                            Carro
+                                            <span
+                                                class="inline-flex items-center gap-1"
+                                            >
+                                                Carro
+                                                <SortIcon
+                                                    :active="
+                                                        sortField === 'vehicle'
+                                                    "
+                                                    :direction="sortDirection"
+                                                />
+                                            </span>
                                             <span
                                                 :class="
                                                     getResizeHandleClass(
@@ -1289,9 +1372,22 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                                         </th>
                                         <th
                                             :style="getColumnStyle('stock')"
-                                            class="relative px-3 py-3 text-right text-xs font-medium tracking-wider text-gray-900 uppercase dark:text-white"
+                                            :aria-sort="ariaSort('stock')"
+                                            data-test="sort-header-stock"
+                                            class="group relative cursor-pointer px-3 py-3 text-right text-xs font-medium tracking-wider text-gray-900 uppercase transition-colors select-none hover:bg-gray-100 dark:text-white dark:hover:bg-muted/50"
+                                            @click="toggleSort('stock')"
                                         >
-                                            Stock
+                                            <span
+                                                class="inline-flex items-center justify-end gap-1"
+                                            >
+                                                Stock
+                                                <SortIcon
+                                                    :active="
+                                                        sortField === 'stock'
+                                                    "
+                                                    :direction="sortDirection"
+                                                />
+                                            </span>
                                             <span
                                                 :class="
                                                     getResizeHandleClass(
@@ -1421,7 +1517,9 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                                                 <StackedCellList
                                                     data-test="product-codes-cell"
                                                     :items="
-                                                        productCodeItems(product)
+                                                        productCodeItems(
+                                                            product,
+                                                        )
                                                     "
                                                     mono
                                                 />

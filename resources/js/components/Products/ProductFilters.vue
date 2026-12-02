@@ -33,9 +33,12 @@ const props = withDefaults(
         categories: Category[];
         brands: Brand[];
         collapsible?: boolean;
+        /** Productos tiene sus propias casillas de inventario en la barra de búsqueda. */
+        showStock?: boolean;
     }>(),
     {
         collapsible: false,
+        showStock: true,
     },
 );
 
@@ -305,7 +308,10 @@ const filteredBrands = computed(() => {
             </div>
 
             <!-- In Stock Toggle -->
-            <label class="group flex cursor-pointer items-center gap-2 px-1">
+            <label
+                v-if="showStock"
+                class="group flex cursor-pointer items-center gap-2 px-1"
+            >
                 <input
                     type="checkbox"
                     v-model="local.in_stock"

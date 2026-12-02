@@ -550,6 +550,11 @@ export interface ProductFilters {
     max_price?: number;
     in_stock?: boolean;
     sort?: string;
+    // Filtros rápidos de la barra (2026-12-02)
+    stock?: 'with' | 'without';
+    supplier_id?: number;
+    inventory_type?: string;
+    vehicle?: 'with' | 'without';
     // Archive filter
     archived?: 'true' | 'false' | 'all';
     // Sorting

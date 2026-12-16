@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { mount, type DOMWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
@@ -141,8 +144,9 @@ describe('VehicleCatalogDialog', () => {
             .find((button) => button.text() === 'Guardar');
         expect(saveButton?.attributes('disabled')).toBeDefined();
 
-        await selects[0].setValue('2');
-        await selects[1].setValue('3');
+        await selects[0].setValue('1');
+        await selects[1].setValue('2');
+        await selects[2].setValue('3');
         expect(saveButton?.attributes('disabled')).toBeUndefined();
 
         const addButton = wrapper
@@ -169,8 +173,9 @@ describe('VehicleCatalogDialog', () => {
         });
         const selects = wrapper.findAll('select');
 
-        await selects[0].setValue('2');
-        await selects[1].setValue('3');
+        await selects[0].setValue('1');
+        await selects[1].setValue('2');
+        await selects[2].setValue('3');
         expect(
             wrapper
                 .findAll('button')
@@ -178,8 +183,8 @@ describe('VehicleCatalogDialog', () => {
                 ?.attributes('disabled'),
         ).toBeUndefined();
 
-        await selects[0].setValue('4');
-        expect((selects[1].element as HTMLSelectElement).value).toBe('');
+        await selects[1].setValue('4');
+        expect((selects[2].element as HTMLSelectElement).value).toBe('');
         expect(
             wrapper
                 .findAll('button')
@@ -389,5 +394,141 @@ describe('VehicleCatalogDialog', () => {
                     .value,
             ).toBe('12');
         });
+    });
+});
+
+/*
+ * Pedido de Luis (2026-12-16): al editar un vehículo, "Modelo (Selecciona marca + modelo)" arriba
+ * con marca y modelo, y debajo "Motor" con los motores de ese modelo. Así se puede cambiar la marca.
+ */
+describe('VehicleCatalogDialog: marca + modelo, y motores del modelo', () => {
+    const optionLabels = (select: ReturnType<typeof mount>['element'] | any) =>
+        Array.from((select.element as HTMLSelectElement).options).map(
+            (option) => option.text.trim(),
+        );
+
+    const engines = [
+        {
+            id: 3,
+            make_id: 1,
+            engine_code: '2ZR-FE',
+            model_ids: [2],
+            vehicles_count: 1,
+            can_edit: true,
+            can_delete: true,
+        },
+        {
+            id: 7,
+            make_id: 1,
+            engine_code: '1NZ-FE',
+            model_ids: [4],
+            vehicles_count: 0,
+            can_edit: true,
+            can_delete: true,
+        },
+        {
+            id: 8,
+            make_id: 5,
+            engine_code: 'R18A',
+            vehicles_count: 0,
+            can_edit: true,
+            can_delete: true,
+        },
+    ];
+
+    it('muestra Modelo (marca + modelo) arriba y Motor debajo', () => {
+        const wrapper = mount(VehicleCatalogDialog, {
+            props: { ...baseProps, engines, tab: 'vehicles' },
+            global: { stubs },
+        });
+        const text = wrapper.text();
+        expect(text).toContain('(Selecciona marca + modelo)');
+        expect(text).toContain('(Selecciona motor)');
+        expect(text.indexOf('Modelo')).toBeLessThan(text.indexOf('Motor'));
+        expect(wrapper.findAll('select')).toHaveLength(3);
+    });
+
+    it('permite cambiar la marca de un vehículo existente', async () => {
+        const wrapper = mount(VehicleCatalogDialog, {
+            props: {
+                ...baseProps,
+                engines,
+                tab: 'vehicles',
+                row: {
+                    id: 9,
+                    make: { id: 1, name: 'Toyota' },
+                    model: {
+                        id: 2,
+                        name: 'Corolla',
+                        year_from: 2020,
+                        year_to: 2026,
+                    },
+                    engine: { id: 3, engine_code: '2ZR-FE' },
+                    vins: [],
+                } as any,
+            },
+            global: { stubs },
+        });
+        const selects = wrapper.findAll('select');
+        expect(optionLabels(selects[1])).toEqual(['Corolla', 'Yaris']);
+
+        await selects[0].setValue('5');
+        expect(optionLabels(selects[1])).toEqual(['Civic']);
+        await selects[1].setValue('6');
+        expect(optionLabels(selects[2])).toEqual(['R18A']);
+        await selects[2].setValue('8');
+        await wrapper.get('form').trigger('submit');
+
+        expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
+            model_id: 6,
+            engine_id: 8,
+        });
+    });
+
+    it('lista solo los motores vinculados al modelo elegido', async () => {
+        const wrapper = mount(VehicleCatalogDialog, {
+            props: { ...baseProps, engines, tab: 'vehicles' },
+            global: { stubs },
+        });
+        const selects = wrapper.findAll('select');
+
+        await selects[0].setValue('1');
+        await selects[1].setValue('2');
+        expect(optionLabels(selects[2])).toEqual(['2ZR-FE']);
+        await selects[1].setValue('4');
+        expect(optionLabels(selects[2])).toEqual(['1NZ-FE']);
+        expect(wrapper.find('[data-test="engines-from-make"]').exists()).toBe(
+            false,
+        );
+    });
+
+    it('si el modelo no tiene motores vinculados, muestra los de la marca y lo avisa', async () => {
+        const wrapper = mount(VehicleCatalogDialog, {
+            props: { ...baseProps, tab: 'vehicles' },
+            global: { stubs },
+        });
+        const selects = wrapper.findAll('select');
+
+        await selects[0].setValue('1');
+        await selects[1].setValue('2');
+        expect(optionLabels(selects[2])).toEqual(['2ZR-FE']);
+        expect(wrapper.find('[data-test="engines-from-make"]').exists()).toBe(
+            true,
+        );
+    });
+});
+
+describe('Vehículos: buscador', () => {
+    it('la lupa se centra en el campo, no en el texto de ayuda', () => {
+        const page = readFileSync(
+            resolve(__dirname, '../../pages/Vehicles/Index.vue'),
+            'utf8',
+        );
+        const box = page.slice(
+            page.indexOf('data-test="vehicle-search"'),
+            page.indexOf('Combina términos'),
+        );
+        expect(box).toContain('<Search');
+        expect(box).toContain('</div>');
     });
 });

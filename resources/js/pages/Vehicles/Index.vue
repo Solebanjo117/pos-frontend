@@ -532,20 +532,25 @@ onBeforeUnmount(() => {
                 <div
                     class="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
-                    <div class="relative w-full sm:max-w-md">
-                        <Search
-                            class="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                        />
-                        <Input
-                            v-model="filters.search"
-                            class="pl-9"
-                            :placeholder="
-                                activeTab === 'vehicles'
-                                    ? 'Buscar marca, modelo, año, motor o VIN…'
-                                    : 'Buscar ' + singularLabel[activeTab] + '…'
-                            "
-                            @input="searchChanged"
-                        />
+                    <div class="w-full sm:max-w-md">
+                        <!-- La lupa se centra solo en el campo, no en el texto de ayuda. -->
+                        <div class="relative" data-test="vehicle-search">
+                            <Search
+                                class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                            />
+                            <Input
+                                v-model="filters.search"
+                                class="pl-9"
+                                :placeholder="
+                                    activeTab === 'vehicles'
+                                        ? 'Buscar marca, modelo, año, motor o VIN…'
+                                        : 'Buscar ' +
+                                          singularLabel[activeTab] +
+                                          '…'
+                                "
+                                @input="searchChanged"
+                            />
+                        </div>
                         <p
                             v-if="activeTab === 'vehicles'"
                             class="mt-1 text-xs text-muted-foreground"

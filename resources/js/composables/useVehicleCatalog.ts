@@ -208,14 +208,16 @@ export function useVehicleCatalog() {
             return { makes, models, engines: [] };
         }
 
-        const [models, engines] = await Promise.all([
+        // Vehículos: marca + modelo y motor (2026-12-16), así que también hacen falta las marcas.
+        const [makes, models, engines] = await Promise.all([
+            fetchAllRows<VehicleMakeRow>('makes', filters),
             fetchAllRows<VehicleModelRow>('models', filters),
             fetchAllRows<VehicleEngineRow>('engines', {
                 ...filters,
                 sort: 'code',
             }),
         ]);
-        return { makes: [], models, engines };
+        return { makes, models, engines };
     };
 
     const fetchRow = async <T extends VehicleCatalogRow>(

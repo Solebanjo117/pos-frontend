@@ -82,7 +82,8 @@ describe('useVehicleCatalog', () => {
         ['makes', []],
         ['models', ['/vehicle-makes']],
         ['engines', ['/vehicle-makes', '/vehicle-models']],
-        ['vehicles', ['/vehicle-models', '/vehicle-engines']],
+        // Vehículos también carga marcas (selector marca + modelo, 2026-12-16).
+        ['vehicles', ['/vehicle-makes', '/vehicle-models', '/vehicle-engines']],
     ] as const)(
         'loads only the catalogs required by the %s modal',
         async (tab, endpoints) => {

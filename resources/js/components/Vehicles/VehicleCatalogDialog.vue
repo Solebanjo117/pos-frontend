@@ -106,31 +106,62 @@ const modelOptions = computed<SelectOption[]>(() =>
         )
         .map((model) => ({
             value: model.id,
-            label: `${model.make?.name ?? ''} ${model.name}`.trim(),
+            label: form.make_id
+                ? model.name
+                : `${model.make?.name ?? ''} ${model.name}`.trim(),
             sublabel: `${model.year_from}-${model.year_to ?? 'Presente'}${model.generation ? ` • ${model.generation}` : ''}`,
         })),
 );
+
+/**
+ * Motores del modelo elegido (2026-12-16, pedido de Luis): los vinculados a ese modelo. Si el
+ * modelo todavía no tiene motores vinculados, se muestran los de su marca para no quedar sin opción.
+ */
+const engineBelongsToModel = (engine: VehicleEngineRow, modelId: number) =>
+    Number(engine.model_id) === modelId ||
+    (engine.model_ids ?? []).map(Number).includes(modelId) ||
+    (engine.models ?? []).some((model) => Number(model.id) === modelId);
+
+const modelEngines = computed(() => {
+    const modelId = Number(form.model_id);
+    if (!modelId) return [];
+    return props.engines.filter((engine) =>
+        engineBelongsToModel(engine, modelId),
+    );
+});
+const enginesFromMake = computed(
+    () => Boolean(form.model_id) && modelEngines.value.length === 0,
+);
+
 const engineOptions = computed<SelectOption[]>(() => {
     const selectedModel = props.models.find(
         (model) => model.id === Number(form.model_id),
     );
     const makeId = selectedModel?.make_id ?? form.make_id;
-    return props.engines
-        .filter((engine) => !makeId || engine.make_id === Number(makeId))
-        .map((engine) => ({
-            value: engine.id,
-            label: engine.nickname
-                ? `${engine.engine_code} (${engine.nickname})`
-                : engine.engine_code,
-            sublabel: [
-                engine.make?.name,
-                engineSheet(engine),
-                engine.fuel_type,
-                engine.aspiration,
-            ]
-                .filter(Boolean)
-                .join(' • '),
-        }));
+    const candidates = modelEngines.value.length
+        ? modelEngines.value
+        : props.engines.filter(
+              (engine) => !makeId || engine.make_id === Number(makeId),
+          );
+    // El motor ya elegido siempre aparece, aunque no esté vinculado al modelo.
+    const current = props.engines.find(
+        (engine) => engine.id === Number(form.engine_id),
+    );
+    if (current && !candidates.includes(current)) candidates.push(current);
+    return candidates.map((engine) => ({
+        value: engine.id,
+        label: engine.nickname
+            ? `${engine.engine_code} (${engine.nickname})`
+            : engine.engine_code,
+        sublabel: [
+            engine.make?.name,
+            engineSheet(engine),
+            engine.fuel_type,
+            engine.aspiration,
+        ]
+            .filter(Boolean)
+            .join(' • '),
+    }));
 });
 const chassisBelongsToMake = (chassis: ChassisOption, makeId: number) =>
     chassis.model?.make?.id === makeId ||
@@ -633,27 +664,65 @@ const formId = useId();
                     {{ row?.delete_block_reason }} El modelo y el motor no
                     pueden trasladarse desde esta configuración.
                 </div>
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <div class="space-y-2">
-                        <Label>Modelo</Label>
+                <div class="space-y-2" data-test="vehicle-model-field">
+                    <Label>
+                        Modelo
+                        <span class="font-normal text-muted-foreground"
+                            >(Selecciona marca + modelo)</span
+                        >
+                    </Label>
+                    <div
+                        class="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+                    >
                         <SearchableSelect
+                            data-test="vehicle-make-select"
+                            :model-value="form.make_id"
+                            :options="makeOptions"
+                            :disabled="pairLocked"
+                            placeholder="Marca"
+                            @update:model-value="handleMakeChange"
+                        />
+                        <SearchableSelect
+                            data-test="vehicle-model-select"
                             :model-value="form.model_id"
                             :options="modelOptions"
-                            :disabled="pairLocked"
-                            placeholder="Selecciona un modelo"
+                            :disabled="pairLocked || !form.make_id"
+                            :placeholder="
+                                form.make_id
+                                    ? 'Selecciona un modelo'
+                                    : 'Primero elige la marca'
+                            "
                             @update:model-value="handleModelChange"
                         />
                     </div>
-                    <div class="space-y-2">
-                        <Label>Motor</Label>
-                        <SearchableSelect
-                            :model-value="form.engine_id"
-                            :options="engineOptions"
-                            :disabled="pairLocked || !form.model_id"
-                            placeholder="Selecciona un motor"
-                            @update:model-value="handleEngineChange"
-                        />
-                    </div>
+                </div>
+                <div class="space-y-2" data-test="vehicle-engine-field">
+                    <Label>
+                        Motor
+                        <span class="font-normal text-muted-foreground"
+                            >(Selecciona motor)</span
+                        >
+                    </Label>
+                    <SearchableSelect
+                        data-test="vehicle-engine-select"
+                        :model-value="form.engine_id"
+                        :options="engineOptions"
+                        :disabled="pairLocked || !form.model_id"
+                        :placeholder="
+                            form.model_id
+                                ? 'Selecciona un motor'
+                                : 'Primero elige el modelo'
+                        "
+                        @update:model-value="handleEngineChange"
+                    />
+                    <p
+                        v-if="enginesFromMake"
+                        data-test="engines-from-make"
+                        class="text-xs text-muted-foreground"
+                    >
+                        Este modelo aún no tiene motores vinculados; se muestran
+                        los motores de la marca.
+                    </p>
                 </div>
                 <div class="space-y-3">
                     <div class="flex items-center justify-between">

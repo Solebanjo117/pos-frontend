@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { PosSessionSummary } from '../../types/pos-session';
 import { formatCurrency } from '@/utils/formatters';
+import type { PosSessionSummary } from '../../types/pos-session';
 
 defineProps<{
     summary: PosSessionSummary | null;

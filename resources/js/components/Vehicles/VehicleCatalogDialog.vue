@@ -50,7 +50,6 @@ const form = reactive({
     make_id: null as number | null,
     model_id: null as number | null,
     engine_id: null as number | null,
-    model_ids: [] as number[],
     year_from: currentYear,
     year_to: currentYear as number | null,
     generation: '',
@@ -99,6 +98,24 @@ const description = computed(() => {
 const makeOptions = computed<SelectOption[]>(() =>
     props.makes.map((make) => ({ value: make.id, label: make.name })),
 );
+
+/**
+ * Selector combinado de "Marca + Modelo" para la pestaña Vehículos.
+ * Las opciones muestran "MARCA MODELO [• generación]" para que la búsqueda encuentre
+ * tanto por marca como por modelo/chasis.
+ */
+const makeModelOptions = computed<SelectOption[]>(() =>
+    props.models.map((model) => {
+        const makeName = model.make?.name ?? '';
+        const label = `${makeName} ${model.name}`.trim();
+        return {
+            value: model.id,
+            label,
+            sublabel: model.generation ?? undefined,
+        };
+    }),
+);
+
 const modelOptions = computed<SelectOption[]>(() =>
     props.models
         .filter(
@@ -192,16 +209,42 @@ const chassisOptions = computed<SelectOption[]>(() => {
         }));
 });
 
+const MIN_YEAR = 1900;
+
+const yearOptions = computed<{ value: number; label: string }[]>(() =>
+    Array.from({ length: currentYear + 2 - MIN_YEAR + 1 }, (_, index) => {
+        const year = MIN_YEAR + index;
+        return { value: year, label: String(year) };
+    }).reverse(),
+);
+
+const yearToOptions = computed<{ value: number | null; label: string }[]>(
+    () => {
+        const start = Number(form.year_from) || MIN_YEAR;
+        const years: { value: number | null; label: string }[] = [
+            { value: null, label: 'Presente' },
+        ];
+        for (let year = currentYear + 2; year >= start; year--) {
+            years.push({ value: year, label: String(year) });
+        }
+        return years;
+    },
+);
+
+watch(
+    () => form.year_from,
+    (yearFrom) => {
+        if (form.year_to !== null && Number(form.year_to) < Number(yearFrom)) {
+            form.year_to = Number(yearFrom);
+        }
+    },
+);
+
 const toggleNewChassis = () => {
     form.new_chassis = !form.new_chassis;
     form.chassis_id = null;
     form.generation = '';
 };
-const modelsForEngine = computed(() =>
-    props.models.filter(
-        (model) => !form.make_id || model.make_id === Number(form.make_id),
-    ),
-);
 const pairLocked = computed(
     () => props.tab === 'vehicles' && Boolean(props.row?.delete_block_reason),
 );
@@ -212,11 +255,10 @@ const canSubmit = computed(() => {
             form.make_id !== null &&
             form.name.trim().length > 0 &&
             Number.isInteger(Number(form.year_from)) &&
-            (form.year_to === null
-                ? hasOpenYearRange.value
-                : Number.isInteger(Number(form.year_to)) &&
-                  Number(form.year_to) >= Number(form.year_from) &&
-                  Number(form.year_to) <= currentYear + 2) &&
+            (form.year_to === null ||
+                (Number.isInteger(Number(form.year_to)) &&
+                    Number(form.year_to) >= Number(form.year_from) &&
+                    Number(form.year_to) <= currentYear + 2)) &&
             Number(form.year_from) >= 1900 &&
             Number(form.year_from) <= currentYear + 2
         );
@@ -246,7 +288,6 @@ const handleMakeChange = (value: string | number | null) => {
     form.make_id = makeId;
     form.model_id = null;
     form.engine_id = null;
-    form.model_ids = [];
     form.chassis_id = null;
 };
 
@@ -259,6 +300,16 @@ const handleModelChange = (value: string | number | null) => {
     form.make_id = model?.make_id ?? null;
 };
 
+const handleMakeModelChange = (value: string | number | null) => {
+    const modelId = normalizeSelectId(value);
+    if (modelId === form.model_id) return;
+    form.model_id = modelId;
+    form.engine_id = null;
+    const model = props.models.find((item) => item.id === modelId);
+    form.make_id = model?.make_id ?? null;
+    form.chassis_id = null;
+};
+
 const handleEngineChange = (value: string | number | null) => {
     form.engine_id = normalizeSelectId(value);
 };
@@ -269,7 +320,6 @@ const resetForm = () => {
         make_id: null,
         model_id: null,
         engine_id: null,
-        model_ids: [],
         year_from: currentYear,
         year_to: currentYear,
         generation: '',
@@ -312,8 +362,6 @@ const resetForm = () => {
     } else if (props.tab === 'engines') {
         const row = props.row as VehicleEngineRow;
         form.make_id = row.make_id;
-        form.model_ids =
-            row.model_ids ?? row.models?.map((model) => model.id) ?? [];
         form.engine_code = row.engine_code;
         form.nickname = row.nickname ?? '';
         form.displacement = row.displacement ?? '';
@@ -344,12 +392,6 @@ watch(
     { immediate: true },
 );
 
-const toggleModel = (modelId: number) => {
-    form.model_ids = form.model_ids.includes(modelId)
-        ? form.model_ids.filter((id) => id !== modelId)
-        : [...form.model_ids, modelId];
-};
-
 const addVin = () => {
     form.vins.push({ vin: '', notes: '', linked: false });
 };
@@ -370,7 +412,7 @@ const submit = () => {
             make_id: form.make_id,
             name: form.name.trim(),
             year_from: Number(form.year_from),
-            ...(form.year_to === null ? {} : { year_to: Number(form.year_to) }),
+            year_to: form.year_to === null ? null : Number(form.year_to),
             // Un solo dato: chasis existente (chassis_id) o código nuevo (generation).
             generation: form.new_chassis
                 ? form.generation.trim().toUpperCase() || null
@@ -382,7 +424,6 @@ const submit = () => {
     if (props.tab === 'engines') {
         emit('save', {
             make_id: form.make_id,
-            model_ids: form.model_ids,
             engine_code: form.engine_code.trim(),
             nickname: form.nickname.trim() || null,
             displacement: form.displacement.trim() || null,
@@ -456,34 +497,32 @@ const formId = useId();
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div class="space-y-2">
                         <Label for="vehicle-year-from">Año desde</Label>
-                        <Input
+                        <AppSelect
                             id="vehicle-year-from"
-                            v-model.number="form.year_from"
-                            type="number"
-                            min="1900"
-                            :max="currentYear + 2"
+                            v-model="form.year_from"
+                            :options="yearOptions"
+                            placeholder="Selecciona un año"
+                            :searchable="yearOptions.length > 8"
                             required
                         />
                     </div>
                     <div class="space-y-2">
                         <Label for="vehicle-year-to">Año hasta</Label>
-                        <Input
+                        <AppSelect
                             id="vehicle-year-to"
-                            :model-value="form.year_to ?? ''"
-                            @update:model-value="
-                                form.year_to =
-                                    $event === '' ? null : Number($event)
-                            "
-                            type="number"
-                            min="1900"
-                            :max="currentYear + 2"
+                            v-model="form.year_to"
+                            :options="yearToOptions"
+                            placeholder="Selecciona un año"
+                            :searchable="yearToOptions.length > 8"
                             :required="!hasOpenYearRange"
                         />
                     </div>
                 </div>
                 <div class="space-y-2">
                     <div class="flex items-center justify-between">
-                        <Label for="vehicle-chassis-code">Chasis</Label>
+                        <Label for="vehicle-chassis-code"
+                            >Chasis / Generación</Label
+                        >
                         <button
                             type="button"
                             class="text-xs font-medium text-teal-700 hover:underline dark:text-teal-300"
@@ -507,6 +546,7 @@ const formId = useId();
                     <SearchableSelect
                         v-else
                         v-model="form.chassis_id"
+                        data-test="vehicle-chassis-select"
                         :options="chassisOptions"
                         :clearable="true"
                         :disabled="!form.make_id"
@@ -622,38 +662,6 @@ const formId = useId();
                         />
                     </div>
                 </div>
-                <fieldset class="space-y-2">
-                    <legend class="text-sm font-medium">
-                        Modelos relacionados
-                    </legend>
-                    <div
-                        class="max-h-44 space-y-1 overflow-y-auto rounded-lg border p-2"
-                    >
-                        <label
-                            v-for="model in modelsForEngine"
-                            :key="model.id"
-                            class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted"
-                        >
-                            <input
-                                type="checkbox"
-                                :checked="form.model_ids.includes(model.id)"
-                                @change="toggleModel(model.id)"
-                            />
-                            <span>{{ model.name }}</span>
-                            <span class="text-muted-foreground"
-                                >{{ model.year_from }}-{{
-                                    model.year_to ?? 'Presente'
-                                }}</span
-                            >
-                        </label>
-                        <p
-                            v-if="modelsForEngine.length === 0"
-                            class="p-2 text-sm text-muted-foreground"
-                        >
-                            Selecciona una marca para ver sus modelos.
-                        </p>
-                    </div>
-                </fieldset>
             </template>
 
             <template v-else>
@@ -671,30 +679,15 @@ const formId = useId();
                             >(Selecciona marca + modelo)</span
                         >
                     </Label>
-                    <div
-                        class="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
-                    >
-                        <SearchableSelect
-                            data-test="vehicle-make-select"
-                            :model-value="form.make_id"
-                            :options="makeOptions"
-                            :disabled="pairLocked"
-                            placeholder="Marca"
-                            @update:model-value="handleMakeChange"
-                        />
-                        <SearchableSelect
-                            data-test="vehicle-model-select"
-                            :model-value="form.model_id"
-                            :options="modelOptions"
-                            :disabled="pairLocked || !form.make_id"
-                            :placeholder="
-                                form.make_id
-                                    ? 'Selecciona un modelo'
-                                    : 'Primero elige la marca'
-                            "
-                            @update:model-value="handleModelChange"
-                        />
-                    </div>
+                    <SearchableSelect
+                        data-test="vehicle-make-model-select"
+                        :model-value="form.model_id"
+                        :options="makeModelOptions"
+                        :disabled="pairLocked"
+                        :searchable="true"
+                        placeholder="Busca marca o modelo"
+                        @update:model-value="handleMakeModelChange"
+                    />
                 </div>
                 <div class="space-y-2" data-test="vehicle-engine-field">
                     <Label>
@@ -737,36 +730,42 @@ const formId = useId();
                         </Button>
                     </div>
                     <div
-                        v-for="(vin, index) in form.vins"
-                        :key="vin.id ?? `new-${index}`"
-                        class="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_1fr_auto]"
+                        v-if="form.vins.length > 0"
+                        class="rounded-lg border p-3"
                     >
-                        <Input
-                            v-model="vin.vin"
-                            :disabled="vin.linked"
-                            maxlength="40"
-                            placeholder="VIN"
-                            class="font-mono uppercase"
-                        />
-                        <Input
-                            v-model="vin.notes"
-                            maxlength="255"
-                            placeholder="Notas opcionales"
-                        />
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            :disabled="vin.linked"
-                            :title="
-                                vin.linked
-                                    ? 'Este VIN está vinculado a un cliente'
-                                    : 'Eliminar VIN'
-                            "
-                            @click="removeVin(index)"
+                        <div
+                            v-for="(vin, index) in form.vins"
+                            :key="vin.id ?? `new-${index}`"
+                            class="grid items-center gap-2 sm:grid-cols-[1fr_1fr_auto]"
+                            :class="index > 0 ? 'mt-2 border-t pt-2' : ''"
                         >
-                            <Trash2 class="h-4 w-4 text-destructive" />
-                        </Button>
+                            <Input
+                                v-model="vin.vin"
+                                :disabled="vin.linked"
+                                maxlength="40"
+                                placeholder="VIN"
+                                class="font-mono uppercase"
+                            />
+                            <Input
+                                v-model="vin.notes"
+                                maxlength="255"
+                                placeholder="Notas opcionales"
+                            />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                :disabled="vin.linked"
+                                :title="
+                                    vin.linked
+                                        ? 'Este VIN está vinculado a un cliente'
+                                        : 'Eliminar VIN'
+                                "
+                                @click="removeVin(index)"
+                            >
+                                <Trash2 class="h-4 w-4 text-destructive" />
+                            </Button>
+                        </div>
                     </div>
                     <p
                         v-if="form.vins.length === 0"

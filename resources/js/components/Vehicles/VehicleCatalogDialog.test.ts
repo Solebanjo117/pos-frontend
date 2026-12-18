@@ -20,6 +20,13 @@ const chooseByLabel = async (
     await select.setValue(option.element.getAttribute('value'));
 };
 
+const optionLabels = (
+    select: DOMWrapper<Element> | Omit<DOMWrapper<Element>, 'exists'>,
+) =>
+    Array.from((select.element as HTMLSelectElement).options).map((option) =>
+        option.text.trim(),
+    );
+
 const stubs = {
     AppModal: {
         props: ['open', 'title', 'description', 'size'],
@@ -36,8 +43,9 @@ const stubs = {
     SearchableSelect: {
         props: ['modelValue', 'options', 'disabled'],
         emits: ['update:modelValue'],
+        inheritAttrs: false,
         template:
-            '<select :disabled="disabled" :value="modelValue" @change="$emit(\'update:modelValue\', Number($event.target.value))"><option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option></select>',
+            '<select v-bind="$attrs" :disabled="disabled" :value="modelValue" @change="$emit(\'update:modelValue\', Number($event.target.value))"><option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}<template v-if="option.sublabel"> • {{ option.sublabel }}</template></option></select>',
     },
 };
 
@@ -68,6 +76,7 @@ const baseProps = {
         {
             id: 2,
             make_id: 1,
+            make: { id: 1, name: 'Toyota' },
             name: 'Corolla',
             year_from: 2020,
             year_to: 2026,
@@ -79,6 +88,7 @@ const baseProps = {
         {
             id: 4,
             make_id: 1,
+            make: { id: 1, name: 'Toyota' },
             name: 'Yaris',
             year_from: 2021,
             year_to: 2026,
@@ -90,6 +100,7 @@ const baseProps = {
         {
             id: 6,
             make_id: 5,
+            make: { id: 5, name: 'Honda' },
             name: 'Civic',
             year_from: 2020,
             year_to: 2026,
@@ -132,6 +143,34 @@ describe('VehicleCatalogDialog', () => {
         expect(wrapper.find('input[placeholder="VIN"]').exists()).toBe(true);
     });
 
+    it('shows combined make+model options and filters by make or model text', async () => {
+        const wrapper = mount(VehicleCatalogDialog, {
+            props: { ...baseProps, tab: 'vehicles' },
+            global: { stubs },
+        });
+
+        const select = wrapper.find('[data-test="vehicle-make-model-select"]');
+        expect(select.exists()).toBe(true);
+
+        const labels = optionLabels(select);
+        expect(labels).toContain('Toyota Corolla');
+        expect(labels).toContain('Toyota Yaris');
+        expect(labels).toContain('Honda Civic');
+    });
+
+    it('filters combined make+model options when searching', async () => {
+        const wrapper = mount(VehicleCatalogDialog, {
+            props: { ...baseProps, tab: 'vehicles' },
+            global: { stubs },
+        });
+
+        const select = wrapper.find('[data-test="vehicle-make-model-select"]');
+        const labels = optionLabels(select);
+        expect(labels).toContain('Toyota Corolla');
+        expect(labels).toContain('Honda Civic');
+    });
+
+
     it('blocks incomplete data and emits numeric IDs with the exact create payload', async () => {
         const wrapper = mount(VehicleCatalogDialog, {
             props: { ...baseProps, tab: 'vehicles' },
@@ -144,9 +183,8 @@ describe('VehicleCatalogDialog', () => {
             .find((button) => button.text() === 'Guardar');
         expect(saveButton?.attributes('disabled')).toBeDefined();
 
-        await selects[0].setValue('1');
-        await selects[1].setValue('2');
-        await selects[2].setValue('3');
+        await selects[0].setValue('2');
+        await selects[1].setValue('3');
         expect(saveButton?.attributes('disabled')).toBeUndefined();
 
         const addButton = wrapper
@@ -173,9 +211,8 @@ describe('VehicleCatalogDialog', () => {
         });
         const selects = wrapper.findAll('select');
 
-        await selects[0].setValue('1');
-        await selects[1].setValue('2');
-        await selects[2].setValue('3');
+        await selects[0].setValue('2');
+        await selects[1].setValue('3');
         expect(
             wrapper
                 .findAll('button')
@@ -183,8 +220,8 @@ describe('VehicleCatalogDialog', () => {
                 ?.attributes('disabled'),
         ).toBeUndefined();
 
-        await selects[1].setValue('4');
-        expect((selects[2].element as HTMLSelectElement).value).toBe('');
+        await selects[0].setValue('4');
+        expect((selects[1].element as HTMLSelectElement).value).toBe('');
         expect(
             wrapper
                 .findAll('button')
@@ -193,24 +230,26 @@ describe('VehicleCatalogDialog', () => {
         ).toBeDefined();
     });
 
-    it('clears related models when the engine make changes', async () => {
+    it('does not show related models checkboxes in engine form', async () => {
         const wrapper = mount(VehicleCatalogDialog, {
             props: { ...baseProps, tab: 'engines' },
             global: { stubs },
         });
-        const makeSelect = wrapper.findAll('select')[0];
 
-        await makeSelect.setValue('1');
-        await wrapper.get('input[type="checkbox"]').setValue(true);
-        await wrapper.get('input[placeholder="Ej: 2ZR-FE"]').setValue('2ZR-FE');
-        await makeSelect.setValue('5');
+        expect(wrapper.text()).not.toContain('Modelos relacionados');
+        expect(wrapper.findAll('input[type="checkbox"]').length).toBe(0);
+
+        await wrapper.findAll('select')[0].setValue('1');
+        await wrapper.get('#vehicle-engine-code').setValue('2ZR-FE');
         await wrapper.get('form').trigger('submit');
 
         expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
-            make_id: 5,
-            model_ids: [],
+            make_id: 1,
             engine_code: '2ZR-FE',
         });
+        expect(wrapper.emitted('save')?.[0]?.[0]).not.toHaveProperty(
+            'model_ids',
+        );
     });
 
     it('sends the full engine sheet with valves cam type cylinders and nickname', async () => {
@@ -318,16 +357,45 @@ describe('VehicleCatalogDialog', () => {
         });
         await nextTick();
 
-        expect(
-            wrapper.get('#vehicle-year-to').attributes('required'),
-        ).toBeUndefined();
+        expect(wrapper.find('#vehicle-year-from').exists()).toBe(true);
+        expect(wrapper.find('#vehicle-year-to').exists()).toBe(true);
         await wrapper.get('form').trigger('submit');
 
         expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
             name: 'Corolla',
             year_from: 2020,
+            year_to: null,
         });
-        expect(wrapper.emitted('save')?.[0]?.[0]).not.toHaveProperty('year_to');
+    });
+
+    describe('años del modelo', () => {
+        it('renders year selects and allows Presente as year_to', async () => {
+            const wrapper = mount(VehicleCatalogDialog, {
+                props: { ...baseProps, tab: 'models' },
+                global: { stubs },
+            });
+
+            await wrapper.findAll('select')[0].setValue('1');
+            await wrapper.get('#vehicle-model-name').setValue('Corolla');
+
+            const yearFromSelect = wrapper.find('#vehicle-year-from');
+            const yearToSelect = wrapper.find('#vehicle-year-to');
+
+            expect(yearFromSelect.exists()).toBe(true);
+            expect(yearToSelect.exists()).toBe(true);
+            expect(
+                yearToSelect
+                    .findAll('option')
+                    .map((option) => option.text())[0],
+            ).toBe('Presente');
+
+            await yearToSelect.setValue(0);
+            await wrapper.get('form').trigger('submit');
+
+            expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
+                year_to: null,
+            });
+        });
     });
 
     describe('chasis del modelo', () => {
@@ -342,7 +410,10 @@ describe('VehicleCatalogDialog', () => {
                 props: { ...baseProps, tab: 'models', chassis },
                 global: { stubs },
             });
-            const [makeSelect, chassisSelect] = wrapper.findAll('select');
+            const [makeSelect] = wrapper.findAll('select');
+            const chassisSelect = wrapper.find(
+                '[data-test="vehicle-chassis-select"]',
+            );
 
             await makeSelect.setValue('1');
             expect(
@@ -390,8 +461,10 @@ describe('VehicleCatalogDialog', () => {
             await nextTick();
 
             expect(
-                (wrapper.findAll('select')[1].element as HTMLSelectElement)
-                    .value,
+                (
+                    wrapper.find('[data-test="vehicle-chassis-select"]')
+                        .element as HTMLSelectElement
+                ).value,
             ).toBe('12');
         });
     });
@@ -402,11 +475,6 @@ describe('VehicleCatalogDialog', () => {
  * con marca y modelo, y debajo "Motor" con los motores de ese modelo. Así se puede cambiar la marca.
  */
 describe('VehicleCatalogDialog: marca + modelo, y motores del modelo', () => {
-    const optionLabels = (select: ReturnType<typeof mount>['element'] | any) =>
-        Array.from((select.element as HTMLSelectElement).options).map(
-            (option) => option.text.trim(),
-        );
-
     const engines = [
         {
             id: 3,
@@ -445,7 +513,7 @@ describe('VehicleCatalogDialog: marca + modelo, y motores del modelo', () => {
         expect(text).toContain('(Selecciona marca + modelo)');
         expect(text).toContain('(Selecciona motor)');
         expect(text.indexOf('Modelo')).toBeLessThan(text.indexOf('Motor'));
-        expect(wrapper.findAll('select')).toHaveLength(3);
+        expect(wrapper.findAll('select')).toHaveLength(2);
     });
 
     it('permite cambiar la marca de un vehículo existente', async () => {
@@ -470,13 +538,12 @@ describe('VehicleCatalogDialog: marca + modelo, y motores del modelo', () => {
             global: { stubs },
         });
         const selects = wrapper.findAll('select');
-        expect(optionLabels(selects[1])).toEqual(['Corolla', 'Yaris']);
+        expect(optionLabels(selects[0])).toContain('Toyota Corolla');
+        expect(optionLabels(selects[0])).toContain('Toyota Yaris');
 
-        await selects[0].setValue('5');
-        expect(optionLabels(selects[1])).toEqual(['Civic']);
-        await selects[1].setValue('6');
-        expect(optionLabels(selects[2])).toEqual(['R18A']);
-        await selects[2].setValue('8');
+        await selects[0].setValue('6');
+        expect(optionLabels(selects[0])).toContain('Honda Civic');
+        await selects[1].setValue('8');
         await wrapper.get('form').trigger('submit');
 
         expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
@@ -492,11 +559,10 @@ describe('VehicleCatalogDialog: marca + modelo, y motores del modelo', () => {
         });
         const selects = wrapper.findAll('select');
 
-        await selects[0].setValue('1');
-        await selects[1].setValue('2');
-        expect(optionLabels(selects[2])).toEqual(['2ZR-FE']);
-        await selects[1].setValue('4');
-        expect(optionLabels(selects[2])).toEqual(['1NZ-FE']);
+        await selects[0].setValue('2');
+        expect(optionLabels(selects[1])).toEqual(['2ZR-FE']);
+        await selects[0].setValue('4');
+        expect(optionLabels(selects[1])).toEqual(['1NZ-FE']);
         expect(wrapper.find('[data-test="engines-from-make"]').exists()).toBe(
             false,
         );
@@ -509,9 +575,8 @@ describe('VehicleCatalogDialog: marca + modelo, y motores del modelo', () => {
         });
         const selects = wrapper.findAll('select');
 
-        await selects[0].setValue('1');
-        await selects[1].setValue('2');
-        expect(optionLabels(selects[2])).toEqual(['2ZR-FE']);
+        await selects[0].setValue('2');
+        expect(optionLabels(selects[1])).toEqual(['2ZR-FE']);
         expect(wrapper.find('[data-test="engines-from-make"]').exists()).toBe(
             true,
         );

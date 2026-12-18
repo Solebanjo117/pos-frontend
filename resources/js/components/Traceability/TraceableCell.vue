@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import EntityLink from './EntityLink.vue';
 import type { TransactionTraceNode } from '@/types/transaction-trace';
+import EntityLink from './EntityLink.vue';
 
 defineProps<{
     value?: string | number | null;

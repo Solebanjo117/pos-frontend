@@ -206,8 +206,10 @@ const onKeydown = (e: KeyboardEvent) => {
 
 const scrollToHighlighted = () => {
     nextTick(() => {
-        const el = listRef.value?.children[highlightedIndex.value] as HTMLElement
-        el?.scrollIntoView({ block: 'nearest' })
+        const el = listRef.value?.children[highlightedIndex.value] as HTMLElement | undefined
+        if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ block: 'nearest' })
+        }
     })
 }
 

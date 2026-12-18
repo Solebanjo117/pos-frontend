@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { mount } from '@vue/test-utils';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import ProductInventoryTypeToggle from './ProductInventoryTypeToggle.vue';
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import DocumentReferenceLink from './DocumentReferenceLink.vue';
 import type { TransactionTraceNode } from '@/types/transaction-trace';
+import DocumentReferenceLink from './DocumentReferenceLink.vue';
 
 defineProps<{ node: TransactionTraceNode; drawerFirst?: boolean }>();
 const emit = defineEmits<{ inspect: [node: TransactionTraceNode] }>();

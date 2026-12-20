@@ -211,6 +211,7 @@ export interface Product {
     }>;
     /** Vehículos compatibles resumidos (solo en el listado de productos). */
     vehicles?: Array<{
+        id: number;
         label: string;
         detail: string | null;
         /** Carro principal (va primero). */
@@ -555,6 +556,8 @@ export interface ProductFilters {
     supplier_id?: number;
     inventory_type?: string;
     vehicle?: 'with' | 'without';
+    /** Filtro de carros específicos en el sidebar (ids de compatibilidad). */
+    vehicle_id?: number | number[];
     // Archive filter
     archived?: 'true' | 'false' | 'all';
     // Sorting
@@ -800,6 +803,24 @@ export interface ProductOperationalSupplier {
     is_preferred: boolean;
     source?: 'configured' | 'purchase_order';
 }
+export interface ProductFilterOption {
+    id: number;
+    name: string;
+}
+
+export interface ProductVehicleFilterOption {
+    id: number;
+    label: string;
+    detail: string | null;
+}
+
+export interface ProductFilterOptions {
+    categories: ProductFilterOption[];
+    brands: ProductFilterOption[];
+    vehicles: ProductVehicleFilterOption[];
+    price_range: { min: number | null; max: number | null } | null;
+}
+
 // API Response Types
 export interface PaginatedResponse<T> {
     data: T[];
@@ -818,6 +839,7 @@ export interface PaginatedResponse<T> {
         to: number;
         total: number;
     };
+    filter_options?: ProductFilterOptions;
 }
 
 export interface ApiResponse<T> {

@@ -9,7 +9,7 @@ import SortIcon from '@/components/Products/SortIcon.vue';
 /*
  * Pedido de Luis (2026-12-02): en Productos se quitan el filtro de Estado y las pestañas
  * Catálogo/Archivados. Dentro de la barra de búsqueda van casillas (con inventario, sin
- * inventario, archivados) y selectores (proveedor predeterminado, tipo de artículo, carro).
+ * inventario, archivados) y selectores (proveedor predeterminado, tipo de artículo).
  * Cada columna se ordena al hacer clic en su cabecera, con flecha arriba/abajo.
  */
 const page = readFileSync(resolve(__dirname, 'Index.vue'), 'utf8');
@@ -28,23 +28,23 @@ describe('Productos: barra de búsqueda', () => {
             'filter-archived',
             'filter-supplier',
             'filter-inventory-type',
-            'filter-vehicle',
         ]) {
             expect(page).toContain(`data-test="${test}"`);
         }
+        expect(page).not.toContain('data-test="filter-vehicle"');
         const card = page.slice(
             page.indexOf('<!-- Compact Search & Controls Bar -->'),
             page.indexOf('<!-- Loading State (solo primera carga) -->'),
         );
         expect(card).toContain('data-test="products-quick-filters"');
-        expect(card).toContain('Ordenar');
+        expect(card).not.toContain('Ordenar');
     });
 
     it('envía los filtros al servidor (con las dos casillas de inventario se ven todos)', () => {
         expect(page).toMatch(/stockWith\.value === stockWithout\.value/);
         expect(page).toMatch(/supplier_id: supplierFilter\.value/);
         expect(page).toMatch(/inventory_type: inventoryTypeFilter\.value/);
-        expect(page).toMatch(/vehicle: vehicleFilter\.value/);
+        expect(page).toMatch(/vehicle_id: filters\.value\.vehicle_id/);
     });
 });
 

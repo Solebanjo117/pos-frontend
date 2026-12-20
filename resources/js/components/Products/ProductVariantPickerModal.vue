@@ -110,6 +110,7 @@ const { currentWarehouseId } = usePosSettings();
 
 const defaultFilters = (): ProductFilterValues => ({
     sku: '',
+    vehicle_ids: [],
     category_ids: [],
     brand_ids: [],
     min_price: undefined,

@@ -6,7 +6,6 @@ import ProductCatalogView from '@/components/Products/ProductCatalogView.vue';
 import ProductDetailModal from '@/components/Products/ProductDetailModal.vue';
 import ProductFiltersComponent from '@/components/Products/ProductFilters.vue';
 import type { ProductFilterValues } from '@/components/Products/ProductFilters.vue';
-import ProductSort from '@/components/Products/ProductSort.vue';
 import ProductVariantFormModal from '@/components/Products/ProductVariantFormModal.vue';
 import SortIcon from '@/components/Products/SortIcon.vue';
 import StackedCellList from '@/components/Products/StackedCellList.vue';
@@ -74,7 +73,6 @@ const stockWith = ref(false);
 const stockWithout = ref(false);
 const supplierFilter = ref<number | null>(null);
 const inventoryTypeFilter = ref<string | null>(null);
-const vehicleFilter = ref<'with' | 'without' | null>(null);
 const supplierOptions = ref<Array<{ value: number | null; label: string }>>([
     { value: null, label: 'Todos los proveedores' },
 ]);
@@ -83,11 +81,7 @@ const inventoryTypeOptions = [
     { value: 'single', label: 'Inventariable' },
     { value: 'non_inventory', label: 'No inventariable' },
 ];
-const vehicleOptions = [
-    { value: null, label: 'Todos' },
-    { value: 'with', label: 'Con carro' },
-    { value: 'without', label: 'Sin carro' },
-];
+
 const { fetchActiveSuppliers } = useSuppliers();
 const loadSupplierOptions = async () => {
     if (!canManageProducts.value) return;
@@ -101,16 +95,10 @@ const loadSupplierOptions = async () => {
     ];
 };
 const { categories, fetchCategories } = useCategories();
-const { brands, fetchBrands: fetchBrandsList } = useBrands();
+const brandsComposable = useBrands();
+const fetchBrandsList = brandsComposable.fetchBrands;
 
 const showSidebarFilters = ref(true);
-const sidebarSortValue = computed(
-    () =>
-        Object.entries(SORT_PRESETS).find(
-            ([, [field, direction]]) =>
-                field === sortField.value && direction === sortDirection.value,
-        )?.[0] ?? '',
-);
 
 const currentSalePriceForVariant = (variant: any, product: Product): number => {
     const activeInventory =
@@ -138,6 +126,7 @@ const currentSalePriceForVariant = (variant: any, product: Product): number => {
 
 // Sidebar filter values
 const sidebarFilterValues = ref<ProductFilterValues>({
+    vehicle_ids: [],
     category_ids: [],
     brand_ids: [],
     min_price: undefined,
@@ -145,8 +134,17 @@ const sidebarFilterValues = ref<ProductFilterValues>({
     in_stock: false,
 });
 
+// Options available in the sidebar are driven by the current filtered results
+// (filters in cascade). We keep the full catalog lists as fallback on first load.
+const availableVehicles = ref<
+    Array<{ id: number; label: string; detail: string | null }>
+>([]);
+const availableCategories = ref<Array<{ id: number; name: string }>>([]);
+const availableBrands = ref<Array<{ id: number; name: string }>>([]);
+
 const sidebarActiveFilterCount = computed(() => {
     let count = 0;
+    if (sidebarFilterValues.value.vehicle_ids.length > 0) count++;
     if (sidebarFilterValues.value.category_ids.length > 0) count++;
     if (sidebarFilterValues.value.brand_ids.length > 0) count++;
     if (sidebarFilterValues.value.min_price != null) count++;
@@ -155,9 +153,74 @@ const sidebarActiveFilterCount = computed(() => {
     return count;
 });
 
+/**
+ * Update the sidebar option lists from the backend's filter_options and drop
+ * any selected value that no longer appears, so the UI never shows a filter that
+ * yields zero products. Returns true when a selected value was removed.
+ */
+const syncSidebarFilterOptions = (): boolean => {
+    const opts = filterOptions.value;
+    if (!opts) return false;
+
+    availableVehicles.value = opts.vehicles;
+    availableCategories.value =
+        opts.categories.length > 0 ? opts.categories : categories.value;
+    availableBrands.value =
+        opts.brands.length > 0 ? opts.brands : brandsComposable.brands.value;
+
+    const validVehicleIds = new Set(opts.vehicles.map((v) => v.id));
+    const validCategoryIds = new Set(opts.categories.map((c) => c.id));
+    const validBrandIds = new Set(opts.brands.map((b) => b.id));
+
+    const nextVehicleIds = sidebarFilterValues.value.vehicle_ids.filter((id) =>
+        validVehicleIds.has(id),
+    );
+    const nextCategoryIds = sidebarFilterValues.value.category_ids.filter(
+        (id) => validCategoryIds.has(id),
+    );
+    const nextBrandIds = sidebarFilterValues.value.brand_ids.filter((id) =>
+        validBrandIds.has(id),
+    );
+
+    const changed =
+        nextVehicleIds.length !==
+            sidebarFilterValues.value.vehicle_ids.length ||
+        nextCategoryIds.length !==
+            sidebarFilterValues.value.category_ids.length ||
+        nextBrandIds.length !== sidebarFilterValues.value.brand_ids.length ||
+        nextVehicleIds.some(
+            (id, i) => id !== sidebarFilterValues.value.vehicle_ids[i],
+        ) ||
+        nextCategoryIds.some(
+            (id, i) => id !== sidebarFilterValues.value.category_ids[i],
+        ) ||
+        nextBrandIds.some(
+            (id, i) => id !== sidebarFilterValues.value.brand_ids[i],
+        );
+
+    if (changed) {
+        sidebarFilterValues.value = {
+            ...sidebarFilterValues.value,
+            vehicle_ids: nextVehicleIds,
+            category_ids: nextCategoryIds,
+            brand_ids: nextBrandIds,
+        };
+        filters.value.vehicle_id =
+            nextVehicleIds.length > 0 ? nextVehicleIds : undefined;
+        filters.value.category_id =
+            nextCategoryIds.length > 0 ? nextCategoryIds : undefined;
+        filters.value.brand_id =
+            nextBrandIds.length > 0 ? nextBrandIds : undefined;
+    }
+
+    return changed;
+};
+
 const handleSidebarFilterChange = async (newFilters: ProductFilterValues) => {
     sidebarFilterValues.value = newFilters;
     // Map sidebar filter values to the main filters object
+    filters.value.vehicle_id =
+        newFilters.vehicle_ids.length > 0 ? newFilters.vehicle_ids : undefined;
     filters.value.category_id =
         newFilters.category_ids.length > 0
             ? newFilters.category_ids
@@ -167,21 +230,6 @@ const handleSidebarFilterChange = async (newFilters: ProductFilterValues) => {
     filters.value.min_price = newFilters.min_price;
     filters.value.max_price = newFilters.max_price;
     filters.value.in_stock = newFilters.in_stock || undefined;
-    await applyFilters();
-};
-
-// "Ordenar" y las cabeceras usan el mismo orden (campo + dirección).
-const SORT_PRESETS: Record<string, [string, 'asc' | 'desc']> = {
-    newest: ['created_at', 'desc'],
-    name_asc: ['name', 'asc'],
-    sku_asc: ['sku', 'asc'],
-    price_asc: ['price', 'asc'],
-    price_desc: ['price', 'desc'],
-};
-const handleSortChange = async (sortVal: string) => {
-    const preset = SORT_PRESETS[sortVal];
-    if (!preset) return;
-    [sortField.value, sortDirection.value] = preset;
     await applyFilters();
 };
 
@@ -199,13 +247,14 @@ const {
     lastPage,
     total,
     perPage,
+    filterOptions,
     fetchProducts,
     restoreProduct,
     nextPage,
     prevPage,
 } = useProducts();
 
-const { addToCart, cartItemCount } = usePOS();
+const { addToCart } = usePOS();
 
 // Add variant to cart (builds a product-like object from the variant data)
 const addVariantToCart = (product: any, variant: any) => {
@@ -260,7 +309,7 @@ const buildFetchFilters = (): ProductFilters => ({
               : 'without',
     supplier_id: supplierFilter.value ?? undefined,
     inventory_type: inventoryTypeFilter.value ?? undefined,
-    vehicle: vehicleFilter.value ?? undefined,
+    vehicle_id: filters.value.vehicle_id,
     archived: archiveTab.value === 'archived' ? 'true' : 'false',
     sortField: sortField.value,
     sortDirection: sortDirection.value,
@@ -555,11 +604,21 @@ onMounted(async () => {
     loadColumnWidths();
     const params = new URLSearchParams(window.location.search);
     if (params.has('search')) filters.value.search = params.get('search') ?? '';
-    if (params.has('brand_id'))
-        filters.value.brand_id = Number(params.get('brand_id')) || undefined;
-    if (params.has('category_id'))
-        filters.value.category_id =
-            Number(params.get('category_id')) || undefined;
+    if (params.has('brand_id')) {
+        const brandId = Number(params.get('brand_id')) || undefined;
+        filters.value.brand_id = brandId;
+        if (brandId) sidebarFilterValues.value.brand_ids = [brandId];
+    }
+    if (params.has('category_id')) {
+        const categoryId = Number(params.get('category_id')) || undefined;
+        filters.value.category_id = categoryId;
+        if (categoryId) sidebarFilterValues.value.category_ids = [categoryId];
+    }
+    if (params.has('vehicle_id')) {
+        const vehicleId = Number(params.get('vehicle_id')) || undefined;
+        filters.value.vehicle_id = vehicleId;
+        if (vehicleId) sidebarFilterValues.value.vehicle_ids = [vehicleId];
+    }
     if (params.has('product_line_id'))
         filters.value.product_line_id =
             Number(params.get('product_line_id')) || undefined;
@@ -571,6 +630,7 @@ onMounted(async () => {
             fetchProducts(buildFetchFilters()),
             loadSupplierOptions(),
         ]);
+        syncSidebarFilterOptions();
     } finally {
         hasLoadedOnce.value = true;
     }
@@ -610,10 +670,16 @@ watch(tableContainerRef, (newEl) => {
 const applyFilters = async () => {
     currentPage.value = 1;
     await fetchProducts(buildFetchFilters());
+    if (syncSidebarFilterOptions()) {
+        // A removed filter may widen the result set, so refresh once more to keep options in sync.
+        await fetchProducts(buildFetchFilters());
+        syncSidebarFilterOptions();
+    }
 };
 
 const clearSidebarFilters = () => {
     sidebarFilterValues.value = {
+        vehicle_ids: [],
         category_ids: [],
         brand_ids: [],
         min_price: undefined,
@@ -629,6 +695,7 @@ const clearFilters = () => {
         status: undefined,
         brand_id: undefined,
         category_id: undefined,
+        vehicle_id: undefined,
         warehouse_id: currentWarehouseId.value || undefined,
         has_stock: false,
         min_price: undefined,
@@ -640,7 +707,6 @@ const clearFilters = () => {
     stockWithout.value = false;
     supplierFilter.value = null;
     inventoryTypeFilter.value = null;
-    vehicleFilter.value = null;
     archiveTab.value = 'active';
     sortField.value = 'created_at';
     sortDirection.value = 'desc';
@@ -828,19 +894,6 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                         </button>
                     </div>
 
-                    <!-- Cart Indicator -->
-                    <a
-                        v-if="cartItemCount > 0"
-                        href="/pos"
-                        class="relative inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-                    >
-                        <ShoppingCart class="mr-1 h-4 w-4" /> Carrito
-                        <span
-                            class="flex h-5 w-5 items-center justify-center rounded-full bg-white text-xs font-bold text-green-700"
-                            >{{ cartItemCount }}</span
-                        >
-                    </a>
-
                     <a
                         v-if="canImportProducts"
                         href="/inventory/products/import"
@@ -905,8 +958,8 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                 v-if="viewMode === 'catalog'"
                 :products="products"
                 :loading="loading"
-                :categories="categories"
-                :brands="brands"
+                :categories="availableCategories"
+                :brands="availableBrands"
                 :current-page="currentPage"
                 :last-page="lastPage"
                 :total="total"
@@ -960,18 +1013,6 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                                 placeholder="Nombre, SKU, VIN, OEM, categoría, marca, atributo..."
                                 class="h-9 w-full rounded-md border border-gray-300 px-3 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-border dark:bg-muted dark:text-white dark:placeholder-gray-400"
                                 @keyup.enter="applyFilters"
-                            />
-                        </div>
-
-                        <div>
-                            <label
-                                class="mb-1 block text-sm font-medium text-gray-900 dark:text-gray-100"
-                            >
-                                Ordenar
-                            </label>
-                            <ProductSort
-                                :model-value="sidebarSortValue"
-                                @update:model-value="handleSortChange"
                             />
                         </div>
 
@@ -1091,20 +1132,6 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                                     @update:model-value="applyFilters"
                                 />
                             </div>
-                            <div>
-                                <label
-                                    class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-                                >
-                                    Carro compatible
-                                </label>
-                                <AppSelect
-                                    v-model="vehicleFilter"
-                                    data-test="filter-vehicle"
-                                    aria-label="Carro compatible"
-                                    :options="vehicleOptions"
-                                    @update:model-value="applyFilters"
-                                />
-                            </div>
                         </div>
                     </div>
                 </div>
@@ -1136,8 +1163,9 @@ const getTechnicalSpecsTooltip = (product: any): string => {
                             <ProductFiltersComponent
                                 :model-value="sidebarFilterValues"
                                 @update:model-value="handleSidebarFilterChange"
-                                :categories="categories"
-                                :brands="brands"
+                                :vehicles="availableVehicles"
+                                :categories="availableCategories"
+                                :brands="availableBrands"
                                 :collapsible="true"
                                 :show-stock="false"
                                 @close="showSidebarFilters = false"

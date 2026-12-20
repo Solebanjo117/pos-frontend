@@ -6,6 +6,7 @@ import {
     DollarSign,
     Package,
     RotateCcw,
+    Car,
 } from 'lucide-vue-next';
 import { ref, watch, computed } from 'vue';
 
@@ -17,9 +18,15 @@ interface Brand {
     id: number;
     name: string;
 }
+interface Vehicle {
+    id: number;
+    label: string;
+    detail: string | null;
+}
 
 export interface ProductFilterValues {
     sku?: string;
+    vehicle_ids: number[];
     category_ids: number[];
     brand_ids: number[];
     min_price?: number | undefined;
@@ -32,11 +39,13 @@ const props = withDefaults(
         modelValue: ProductFilterValues;
         categories: Category[];
         brands: Brand[];
+        vehicles?: Vehicle[];
         collapsible?: boolean;
         /** Productos tiene sus propias casillas de inventario en la barra de búsqueda. */
         showStock?: boolean;
     }>(),
     {
+        vehicles: () => [],
         collapsible: false,
         showStock: true,
     },
@@ -76,6 +85,17 @@ const emitImmediate = () => {
     emit('update:modelValue', { ...local.value });
 };
 
+// Vehicle multi-select
+const toggleVehicle = (id: number) => {
+    const idx = local.value.vehicle_ids.indexOf(id);
+    if (idx >= 0) {
+        local.value.vehicle_ids.splice(idx, 1);
+    } else {
+        local.value.vehicle_ids.push(id);
+    }
+    emitImmediate();
+};
+
 // Category multi-select
 const toggleCategory = (id: number) => {
     const idx = local.value.category_ids.indexOf(id);
@@ -100,6 +120,7 @@ const toggleBrand = (id: number) => {
 
 const activeFilterCount = computed(() => {
     let count = 0;
+    if (local.value.vehicle_ids.length > 0) count++;
     if (local.value.category_ids.length > 0) count++;
     if (local.value.brand_ids.length > 0) count++;
     if (local.value.min_price != null) count++;
@@ -110,6 +131,7 @@ const activeFilterCount = computed(() => {
 
 const clearFilters = () => {
     local.value = {
+        vehicle_ids: [],
         category_ids: [],
         brand_ids: [],
         min_price: undefined,
@@ -118,6 +140,18 @@ const clearFilters = () => {
     };
     emitImmediate();
 };
+
+// Vehicle search for long lists
+const vehicleSearch = ref('');
+const filteredVehicles = computed(() => {
+    const q = vehicleSearch.value.trim().toLowerCase();
+    if (!q) return props.vehicles;
+    return props.vehicles.filter(
+        (v) =>
+            v.label.toLowerCase().includes(q) ||
+            (v.detail?.toLowerCase().includes(q) ?? false),
+    );
+});
 
 // Category search for long lists
 const categorySearch = ref('');
@@ -179,6 +213,60 @@ const filteredBrands = computed(() => {
 
         <!-- Scrollable body -->
         <div class="flex-1 space-y-5 overflow-y-auto p-3">
+            <!-- Vehicles -->
+            <div>
+                <h4
+                    class="mb-2 flex items-center gap-1 text-[11px] font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400"
+                >
+                    <Car class="h-3 w-3" />
+                    Carros
+                    <span v-if="local.vehicle_ids.length" class="text-amber-500"
+                        >({{ local.vehicle_ids.length }})</span
+                    >
+                </h4>
+                <!-- Mini search for vehicles -->
+                <input
+                    v-if="vehicles.length > 0"
+                    v-model="vehicleSearch"
+                    type="text"
+                    placeholder="Buscar carro..."
+                    class="mb-1.5 w-full rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[11px] text-gray-600 placeholder:text-gray-400 focus:ring-1 focus:ring-amber-400 focus:outline-none dark:border-border dark:bg-muted dark:text-gray-300"
+                />
+                <div class="max-h-44 space-y-0.5 overflow-y-auto pr-1">
+                    <label
+                        v-for="vehicle in filteredVehicles"
+                        :key="vehicle.id"
+                        class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-all"
+                        :class="
+                            local.vehicle_ids.includes(vehicle.id)
+                                ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
+                                : 'text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-muted'
+                        "
+                    >
+                        <input
+                            type="checkbox"
+                            :checked="local.vehicle_ids.includes(vehicle.id)"
+                            @change="toggleVehicle(vehicle.id)"
+                            class="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                        />
+                        <span class="flex flex-col truncate">
+                            <span class="truncate">{{ vehicle.label }}</span>
+                            <span
+                                v-if="vehicle.detail"
+                                class="truncate text-[10px] text-gray-400"
+                                >{{ vehicle.detail }}</span
+                            >
+                        </span>
+                    </label>
+                    <p
+                        v-if="filteredVehicles.length === 0"
+                        class="px-2 text-[11px] text-gray-400 italic"
+                    >
+                        {{ vehicleSearch ? 'Sin resultados' : 'Sin carros' }}
+                    </p>
+                </div>
+            </div>
+
             <!-- Categories -->
             <div>
                 <h4
@@ -194,7 +282,7 @@ const filteredBrands = computed(() => {
                 </h4>
                 <!-- Mini search for categories -->
                 <input
-                    v-if="categories.length > 6"
+                    v-if="categories.length > 0"
                     v-model="categorySearch"
                     type="text"
                     placeholder="Buscar categoría..."
@@ -243,7 +331,7 @@ const filteredBrands = computed(() => {
                 </h4>
                 <!-- Mini search for brands -->
                 <input
-                    v-if="brands.length > 6"
+                    v-if="brands.length > 0"
                     v-model="brandSearch"
                     type="text"
                     placeholder="Buscar marca..."

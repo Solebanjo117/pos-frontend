@@ -21,7 +21,12 @@ export const productsApi = {
     ): Promise<PaginatedResponse<Product>> {
         const response = await apiClient.get<PaginatedResponse<Product>>(
             '/products',
-            { params: filters },
+            {
+                params: filters,
+                paramsSerializer: {
+                    indexes: null,
+                },
+            },
         );
         return response.data;
     },

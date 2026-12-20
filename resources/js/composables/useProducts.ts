@@ -7,12 +7,14 @@ import type {
     CreateProductRequest,
     UpdateProductRequest,
     PaginatedResponse,
+    ProductFilterOptions,
 } from '@/types/product';
 
 export function useProducts() {
     // State
     const products: Ref<Product[]> = ref([]);
     const currentProduct: Ref<ProductDetail | null> = ref(null);
+    const filterOptions: Ref<ProductFilterOptions | null> = ref(null);
     const loading = ref(false);
     const error: Ref<string | null> = ref(null);
 
@@ -49,6 +51,7 @@ export function useProducts() {
                 currentPage.value = response.meta.current_page;
                 lastPage.value = response.meta.last_page;
                 total.value = response.meta.total;
+                filterOptions.value = response.filter_options ?? null;
             }
 
             return response;
@@ -366,6 +369,7 @@ export function useProducts() {
         // State
         products,
         currentProduct,
+        filterOptions,
         loading,
         error,
         currentPage,

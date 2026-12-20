@@ -44,6 +44,7 @@ const selectedProduct = ref<Product | null>(null);
 const searchQuery = ref('');
 const sidebarFilterValues = ref<ProductFilterValues>({
     sku: '',
+    vehicle_ids: [],
     category_ids: [],
     brand_ids: [],
     min_price: undefined,
